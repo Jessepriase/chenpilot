@@ -1,5 +1,43 @@
 # Transaction user-journey SLIs, SLOs, and runbook
 
+# Transaction user-journey SLIs, SLOs, and runbook
+
+## Network identity in transaction construction (#1211)
+
+Every transaction envelope is stamped with a network passphrase at build time.
+If that passphrase is wrong, the transaction is valid on a different network
+than the operator intended — a correctness failure that signing and submission
+cannot recover from.
+
+`resolveNetworkPassphrase` in `src/services/networkConfig.ts` is the single
+point of truth for translating the `STELLAR_NETWORK` environment variable into
+a passphrase. It **fails closed**: when the variable is set to a value that
+does not unambiguously identify a network, it throws `AmbiguousNetworkError`
+and transaction construction is refused before any envelope is built.
+
+| `STELLAR_NETWORK` value | Result |
+| --- | --- |
+| `"public"` | Public Global Stellar Network passphrase |
+| `"mainnet"` | Same as `"public"` (accepted alias) |
+| `"testnet"` | Test SDF Network passphrase |
+| `"futurenet"` | Test SDF Future Network passphrase |
+| unset / empty | Defaults to testnet |
+| Any other value | `AmbiguousNetworkError` thrown — construction refused |
+
+Matching is case-insensitive and strips surrounding whitespace. The comparison
+is applied before any `TransactionBuilder` call, so no envelope is ever
+produced for an ambiguous configuration.
+
+**Affected construction sites**: `src/Gateway/transaction.routes.ts` and
+`src/Gateway/routes.ts` (both sponsor-account flows).
+
+**Testing**: `tests/unit/networkIdentityResolution.test.ts` covers all
+canonical values, the empty/unset defaults, case-insensitivity, whitespace
+handling, every failure case, and the boundary conditions (distinct passphrases,
+`public`/`mainnet` alias equality).
+
+---
+
 ## Scope
 
 HTTP availability is a component signal, not a user outcome. The production

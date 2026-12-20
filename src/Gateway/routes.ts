@@ -54,6 +54,7 @@ import {
 } from "../validators/dto/BotDto";
 import { SignupDto } from "../validators/dto/AuthDto";
 import { TransactionQueryDto } from "../validators/dto/TransactionDto";
+import { resolveNetworkPassphrase } from "../services/networkConfig";
 
 const router = Router();
 router.use(helmet());
@@ -1091,10 +1092,7 @@ router.post(
         throw error;
       }
 
-      const networkPassphrase =
-        process.env.STELLAR_NETWORK === "mainnet"
-          ? StellarSdk.Networks.PUBLIC
-          : StellarSdk.Networks.TESTNET;
+      const networkPassphrase = resolveNetworkPassphrase(process.env.STELLAR_NETWORK);
 
       const sponsorPublicKey = sponsorKeypair.publicKey();
       const server = new StellarSdk.Horizon.Server(

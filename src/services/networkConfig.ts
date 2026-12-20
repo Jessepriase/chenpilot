@@ -117,3 +117,53 @@ export function assessNetworkClarification(
 }
 
 export const networkConfig = NetworkConfigService.getInstance().getConfig();
+
+/**
+ * Resolve the Stellar network passphrase from a raw `STELLAR_NETWORK` env
+ * value, failing closed when the value is present but unrecognised.
+ *
+ * Rules:
+ *  - `undefined` / empty → default to testnet (env var not configured).
+ *  - `"public"` or `"mainnet"` → public-network passphrase. `"mainnet"` is
+ *    accepted as an alias because it appears in existing tooling, but callers
+ *    should prefer `"public"` to match the Stellar naming convention.
+ *  - `"testnet"` → testnet passphrase.
+ *  - `"futurenet"` → futurenet passphrase.
+ *  - Anything else → throws `AmbiguousNetworkError`. Transaction construction
+ *    must never proceed when the intended network cannot be established
+ *    unambiguously.
+ */
+export function resolveNetworkPassphrase(rawValue: string | undefined): string {
+  const value = rawValue?.trim().toLowerCase();
+  if (!value) {
+    return Networks.TESTNET;
+  }
+  if (value === "public" || value === "mainnet") {
+    return Networks.PUBLIC;
+  }
+  if (value === "testnet") {
+    return Networks.TESTNET;
+  }
+  if (value === "futurenet") {
+    return Networks.FUTURENET;
+  }
+  throw new AmbiguousNetworkError(rawValue!);
+}
+
+/**
+ * Thrown when transaction construction is attempted with a `STELLAR_NETWORK`
+ * value that does not unambiguously identify a known network. The transaction
+ * is never built in this state; callers must fix their configuration.
+ */
+export class AmbiguousNetworkError extends Error {
+  readonly receivedValue: string;
+
+  constructor(receivedValue: string) {
+    super(
+      `Cannot establish network identity: STELLAR_NETWORK="${receivedValue}" is not a recognised value. ` +
+        `Expected one of: "public", "testnet", or "futurenet". Transaction construction refused.`
+    );
+    this.name = "AmbiguousNetworkError";
+    this.receivedValue = receivedValue;
+  }
+}

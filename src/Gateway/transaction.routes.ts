@@ -3,6 +3,7 @@ import { transactionHistoryService, type TransactionQueryParams, type Transactio
 import AppDataSource from "../config/Datasource";
 import { User } from "../Auth/user.entity";
 import * as StellarSdk from "@stellar/stellar-sdk";
+import { resolveNetworkPassphrase } from "../services/networkConfig";
 import logger from "../config/logger";
 import { sequenceLeaseService } from "../services/sequence";
 import { auditLogService } from "../AuditLog/auditLog.service";
@@ -103,10 +104,7 @@ router.post(
           message: "Sponsorship service not configured",
         });
       }
-      const networkPassphrase =
-        process.env.STELLAR_NETWORK === "mainnet"
-          ? StellarSdk.Networks.PUBLIC
-          : StellarSdk.Networks.TESTNET;
+      const networkPassphrase = resolveNetworkPassphrase(process.env.STELLAR_NETWORK);
       const sponsorKeypair = StellarSdk.Keypair.fromSecret(sponsorSecret);
       const sponsorPublicKey = sponsorKeypair.publicKey();
       const server = new StellarSdk.Horizon.Server(
