@@ -71,68 +71,51 @@ All high-value contracts should have:
 
 ---
 
-## TTL renewal properties for persistent storage entries (#1182)
+## Cross-contract authorization properties (#1181)
 
-Two layers decide whether a persistent Soroban ledger entry survives, and
-both now carry property coverage in
-`tests/unit/ttlRenewalProperties.test.ts`:
+`assertAuthScopeMatches` in `src/services/soroban/signingPrep.ts` walks the
+authorization tree returned by a Soroban simulation and refuses to sign if any
+node authorizes a contract/method the user did not approve.  The existing
+example-based tests in `tests/unit/soroban_service.test.ts` cover a fixed set
+of tree shapes.  The property tests added in
+`tests/unit/crossContractAuthorizationProperties.test.ts` systematically
+exercise the following dimensions:
 
-### Runtime renewal decision — `extendContractTtl`
-
-`src/services/soroban/ttlManager.ts` computes
-`ledgersRemaining = expiryLedger - currentLedger` and decides:
-
-- `ledgersRemaining >= minLedgersRemaining` → skip (`extended: false`,
-  `skipped: true`, `newExpiryLedger` is the existing expiry).
-- otherwise → extend; `newExpiryLedger = currentLedger + extendToLedgers`.
-- RPC returning no ledger entries → skip with reason "Contract ledger entry
-  not found".
-- RPC throwing → skip carrying the error message; the guard never propagates
-  an exception to the caller.
-
-Supported behavior (property-tested with generated ledger numbers in the
-mainnet range, thresholds 1–5 000, targets 1–3 200 000):
+### Supported behavior
 
 | Property | Claim |
 | --- | --- |
-| Sufficient TTL | Any surplus ≥ 0 above the threshold skips and echoes the existing expiry. |
-| Insufficient TTL | Any deficit ≥ 1 below the threshold extends to `current + extendTo`. |
-| Defaults | Absent options use `DEFAULT_MIN_LEDGERS` (500) and `DEFAULT_EXTEND_TO` (3 110 400); these constants are exported and asserted directly. |
-| Echo | `contractId` is always present on the result, extended or skipped. |
+| **Arbitrary width** | Any number of sibling sub-invocations that all match the approved call are accepted; injecting one unlisted sibling at any position rejects. |
+| **Arbitrary depth (within bound)** | An escalating leaf at any depth d ∈ [0, 32] is caught; a valid tree of matching nodes at any depth ≤ 32 is accepted. |
+| **Multiple entries** | Any configuration of N entries where all match is accepted; inserting one escalating entry at any position in the list rejects. |
+| **`allowedTargets` composition** | Every target in `allowedTargets` is accepted at any depth ≤ 32; one target absent from the list rejects even when other listed targets appear in the same tree. |
+| **NUL-terminator stripping** | A node whose method name carries trailing NUL bytes (`transfer\0…`) matches the same bare method name in both the root and in `allowedTargets`. |
+| **Whitespace normalisation** | An `allowedTargets` entry with leading/trailing spaces still matches the corresponding tree node. |
+| **Arbitrary method names** | For any method name `m`, the exact string `m` is required; any other non-empty string rejects. |
+| **SDK accessor shape** | Nested trees expressed as method accessors (SDK shape) are traversed with the same accept/reject behaviour as raw-XDR plain-object trees. |
+| **Empty auth list** | Zero auth entries never throws, regardless of the approved intent. |
 
-Boundary conditions:
+### Failure cases
 
-- `ledgersRemaining === minLedgersRemaining` → skip (comparison is inclusive).
-- `ledgersRemaining === minLedgersRemaining - 1` → extend.
-- `expiryLedger < currentLedger` (already expired, negative remaining) →
-  always extends for any positive threshold.
+- A node at depth ≤ `MAX_AUTH_TREE_DEPTH` (32) that is not in the approved set
+  or `allowedTargets` always throws `AuthScopeMismatchError` with `code =
+  "AUTH_SCOPE_MISMATCH"`.
+- A node nested strictly beyond depth 32 is **not inspected** (documented
+  trade-off, asserted by property).
 
-### Static budget policy — `checkBudget`
+### Boundary conditions
 
-`scripts/check-storage-budget.ts` validates the declared renewal policy for
-every storage key. Property-tested rules:
-
-| Rule | Property |
-| --- | --- |
-| `INVALID_TTL` | Fires for any `extend_to > network max` and for any `threshold > extend_to`; never fires when `threshold < extend_to <= max`. |
-| `MISSING_RENEWAL` | Fires for any persistent key with `renewal: "none"`; never fires for a persistent key with a valid policy, and never for temporary keys regardless of renewal. |
-| `BAD_EXPIRY` | Fires for persistent + `recreate` and temporary + `restore` for any valid TTL/size inputs. |
-| `MISSING_BOUND` | Fires for any `max_entry_bytes <= 0`. |
-| Instance renewal | The same `INVALID_TTL` rule applies to `instance_renewal`; valid values never flag it. |
-| Clean configuration | A persistent key with valid renewal, positive size bound, and `on_expiry: restore` produces zero violations for any in-range TTL pair. |
-
-Boundary conditions: `extend_to === max` is valid, `extend_to === max + 1` is
-not; `threshold === extend_to` is accepted by the inversion check (it is a
-strict `>` comparison), so it only flags when the max rule also fires.
+- Depth exactly 32: escalating leaf is still caught.
+- Depth exactly 33: escalating leaf is not inspected (beyond traversal bound).
+- Depth 0 (leaf is the root invocation itself): caught immediately.
+- Zero entries: always accepted.
+- One entry with zero sub-invocations: only the root is compared.
 
 ### Compatibility requirements
 
-The runtime properties run against the shared stellar mock; the test file
-installs the minimal XDR builders, `Operation.extendFootprintTtl`, the
-`Contract(...).address().toScAddress()` accessor, and `SorobanRpc.Api`
-itself, then swaps the `SorobanRpc.Server` constructor per generated case —
-no RPC endpoint or database is required. `DEFAULT_MIN_LEDGERS` and
-`DEFAULT_EXTEND_TO` are exported from `ttlManager.ts` so the tests assert the
-real constants rather than mirroring them. `fast-check` is already a
-devDependency. If the network maximum (`max_ttl_ledgers`) changes in
-`contracts/storage_budget.json`, the boundary tests must track the new value.
+The property tests are pure in-process tests of the exported
+`assertAuthScopeMatches` function.  They do not require an RPC endpoint,
+database, or mock — they depend only on `fast-check` (already a devDependency)
+and the existing test setup.  The `MAX_AUTH_TREE_DEPTH = 32` constant is
+mirrored from `signingPrep.ts`; if that value changes, the boundary tests must
+be updated to match.
