@@ -6,6 +6,33 @@ This specification establishes operational and observability boundaries for Chen
 
 ---
 
+## 0. Dependency diagnostics and credential safety (#1212)
+
+The `/ready` endpoint serialises the full `HealthReport` to JSON for operators.
+Every `error` string in `dependencies[*].error` is passed through
+`sanitizeDiagnosticError` (backed by `src/Security/secrets/redaction.ts`)
+before it reaches the response body. The redaction layer covers:
+
+| Pattern scrubbed | Example raw text | After redaction |
+| --- | --- | --- |
+| URL-embedded credentials | `redis://:s3cr3t@host:6379/0` | `redis://[REDACTED]@host:6379/0` |
+| `sk-` provider API keys | `sk-ant-api03-…` | `[REDACTED_API_KEY]` |
+| Stellar secret seeds | `SCZANGBA5IX…` | `[REDACTED_STELLAR_SECRET]` |
+| PEM private keys | `-----BEGIN RSA PRIVATE KEY-----…` | `[REDACTED_PRIVATE_KEY]` |
+| JWT tokens | `eyJ…` | `[REDACTED_JWT]` |
+| Bearer / Basic auth headers | `Bearer eyJ…` | `Bearer [REDACTED]` |
+
+Non-sensitive text (host names, port numbers, error codes) is kept verbatim so
+operators can still diagnose the failure. The scrubbing is applied only to
+error strings; `detail` objects in the dependency report never contain
+credentials to begin with.
+
+**Testing**: `tests/unit/dependencyDiagnosticsRedaction.test.ts` covers success
+(no scrubbing applied), each credential pattern (URL credentials, Stellar seed,
+`sk-` key, JWT), and the email/SMTP path.
+
+---
+
 ## 1. Readiness vs. Liveness Probing (#1083)
 
 ### Core Mechanics

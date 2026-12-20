@@ -62,7 +62,7 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
   { name: "jwt", pattern: /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g, replacement: "[REDACTED_JWT]" },
   { name: "bearer", pattern: /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, replacement: "$1 [REDACTED]" },
   { name: "provider-api-key", pattern: /\bsk-[A-Za-z0-9_-]{16,}/g, replacement: "[REDACTED_API_KEY]" },
-  { name: "url-credentials", pattern: /\b([a-z][a-z0-9+.-]*:\/\/)[^\s:@/]+:[^\s@/]+@/gi, replacement: "$1[REDACTED]@" },
+  { name: "url-credentials", pattern: /\b([a-z][a-z0-9+.-]*:\/\/)[^\s:@/]*:[^\s@/]+@/gi, replacement: "$1[REDACTED]@" },
 ];
 
 export function redactSecretsInString(value: string): string {

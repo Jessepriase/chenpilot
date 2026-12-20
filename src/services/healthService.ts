@@ -6,6 +6,16 @@ import config from "../config/config";
 import { clockSkewService } from "./clock/clockSkew.service";
 import type { ClockSample } from "./clock/types";
 import { checkSchemaCompatibility, type SchemaSource } from "./schemaCompatibility";
+import { redactSecretsInString } from "../Security/secrets/redaction";
+
+/**
+ * Strip credentials from a diagnostic error message before it reaches the
+ * response body. Passes the message through the shared redaction layer, which
+ * covers URL credentials, API keys, Stellar seeds, JWTs, and bearer tokens.
+ */
+function sanitizeDiagnosticError(message: string): string {
+  return redactSecretsInString(message);
+}
 
 export type DependencyStatus = "UP" | "DEGRADED" | "DOWN";
 export type OverallStatus = "HEALTHY" | "DEGRADED" | "UNHEALTHY";
@@ -92,7 +102,7 @@ async function checkDatabase(): Promise<DependencyHealth> {
     return {
       status: "DOWN",
       latencyMs: out.latencyMs,
-      error: out.error.message,
+      error: sanitizeDiagnosticError(out.error.message),
       detail: poolStats
         ? {
             acquireMs,
@@ -147,7 +157,7 @@ async function checkRedis(): Promise<DependencyHealth> {
       return {
         status: "DOWN",
         latencyMs: out.latencyMs,
-        error: out.error.message,
+        error: sanitizeDiagnosticError(out.error.message),
       };
     }
     return { status: "UP", latencyMs: out.latencyMs };
@@ -181,7 +191,7 @@ async function checkHorizon(): Promise<DependencyHealth> {
     return {
       status: "DOWN",
       latencyMs: out.latencyMs,
-      error: out.error.message,
+      error: sanitizeDiagnosticError(out.error.message),
     };
   }
   return {
@@ -207,7 +217,7 @@ async function checkSorobanRpc(): Promise<DependencyHealth> {
     return {
       status: "DOWN",
       latencyMs: out.latencyMs,
-      error: out.error.message,
+      error: sanitizeDiagnosticError(out.error.message),
     };
   }
   return {
@@ -242,7 +252,7 @@ async function checkEmail(): Promise<DependencyHealth> {
     return {
       status: "DOWN",
       latencyMs: out.latencyMs,
-      error: out.error.message,
+      error: sanitizeDiagnosticError(out.error.message),
     };
   }
   return { status: "UP", latencyMs: out.latencyMs };
@@ -305,7 +315,7 @@ async function checkSchema(): Promise<DependencyHealth> {
     return {
       status: "DOWN",
       latencyMs: out.latencyMs,
-      error: `Could not read migration state: ${out.error.message}`,
+      error: `Could not read migration state: ${sanitizeDiagnosticError(out.error.message)}`,
     };
   }
 
