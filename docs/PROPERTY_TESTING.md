@@ -68,3 +68,71 @@ All high-value contracts should have:
 - Integrate cargo-fuzz for randomized mutation testing.
 - Automate property generation via proptest-style frameworks.
 - Extend invariants to multi-contract integration scenarios (e.g., flash loan + vault).
+
+---
+
+## TTL renewal properties for persistent storage entries (#1182)
+
+Two layers decide whether a persistent Soroban ledger entry survives, and
+both now carry property coverage in
+`tests/unit/ttlRenewalProperties.test.ts`:
+
+### Runtime renewal decision — `extendContractTtl`
+
+`src/services/soroban/ttlManager.ts` computes
+`ledgersRemaining = expiryLedger - currentLedger` and decides:
+
+- `ledgersRemaining >= minLedgersRemaining` → skip (`extended: false`,
+  `skipped: true`, `newExpiryLedger` is the existing expiry).
+- otherwise → extend; `newExpiryLedger = currentLedger + extendToLedgers`.
+- RPC returning no ledger entries → skip with reason "Contract ledger entry
+  not found".
+- RPC throwing → skip carrying the error message; the guard never propagates
+  an exception to the caller.
+
+Supported behavior (property-tested with generated ledger numbers in the
+mainnet range, thresholds 1–5 000, targets 1–3 200 000):
+
+| Property | Claim |
+| --- | --- |
+| Sufficient TTL | Any surplus ≥ 0 above the threshold skips and echoes the existing expiry. |
+| Insufficient TTL | Any deficit ≥ 1 below the threshold extends to `current + extendTo`. |
+| Defaults | Absent options use `DEFAULT_MIN_LEDGERS` (500) and `DEFAULT_EXTEND_TO` (3 110 400); these constants are exported and asserted directly. |
+| Echo | `contractId` is always present on the result, extended or skipped. |
+
+Boundary conditions:
+
+- `ledgersRemaining === minLedgersRemaining` → skip (comparison is inclusive).
+- `ledgersRemaining === minLedgersRemaining - 1` → extend.
+- `expiryLedger < currentLedger` (already expired, negative remaining) →
+  always extends for any positive threshold.
+
+### Static budget policy — `checkBudget`
+
+`scripts/check-storage-budget.ts` validates the declared renewal policy for
+every storage key. Property-tested rules:
+
+| Rule | Property |
+| --- | --- |
+| `INVALID_TTL` | Fires for any `extend_to > network max` and for any `threshold > extend_to`; never fires when `threshold < extend_to <= max`. |
+| `MISSING_RENEWAL` | Fires for any persistent key with `renewal: "none"`; never fires for a persistent key with a valid policy, and never for temporary keys regardless of renewal. |
+| `BAD_EXPIRY` | Fires for persistent + `recreate` and temporary + `restore` for any valid TTL/size inputs. |
+| `MISSING_BOUND` | Fires for any `max_entry_bytes <= 0`. |
+| Instance renewal | The same `INVALID_TTL` rule applies to `instance_renewal`; valid values never flag it. |
+| Clean configuration | A persistent key with valid renewal, positive size bound, and `on_expiry: restore` produces zero violations for any in-range TTL pair. |
+
+Boundary conditions: `extend_to === max` is valid, `extend_to === max + 1` is
+not; `threshold === extend_to` is accepted by the inversion check (it is a
+strict `>` comparison), so it only flags when the max rule also fires.
+
+### Compatibility requirements
+
+The runtime properties run against the shared stellar mock; the test file
+installs the minimal XDR builders, `Operation.extendFootprintTtl`, the
+`Contract(...).address().toScAddress()` accessor, and `SorobanRpc.Api`
+itself, then swaps the `SorobanRpc.Server` constructor per generated case —
+no RPC endpoint or database is required. `DEFAULT_MIN_LEDGERS` and
+`DEFAULT_EXTEND_TO` are exported from `ttlManager.ts` so the tests assert the
+real constants rather than mirroring them. `fast-check` is already a
+devDependency. If the network maximum (`max_ttl_ledgers`) changes in
+`contracts/storage_budget.json`, the boundary tests must track the new value.

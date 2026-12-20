@@ -32,8 +32,10 @@ export interface TtlExtensionResult {
   reason?: string;
 }
 
-const DEFAULT_MIN_LEDGERS = 500;
-const DEFAULT_EXTEND_TO = 3_110_400; // ~6 months
+// Exported for property tests (#1182): the renewal-decision boundaries are
+// asserted against these exact constants.
+export const DEFAULT_MIN_LEDGERS = 500;
+export const DEFAULT_EXTEND_TO = 3_110_400; // ~6 months
 
 const DEFAULT_RPC: Record<SorobanNetwork, string> = {
   testnet: "https://soroban-testnet.stellar.org",
